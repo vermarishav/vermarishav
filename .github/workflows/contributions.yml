@@ -1,1 +1,41 @@
+name: Update Contribution Calendar
 
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/contributions.yml'
+      - '.github/scripts/render_contributions.py'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Query contribution calendar
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const q = 'query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date weekday contributionCount contributionLevel}}}}}}';
+            const res = await github.graphql(q, { login: context.repo.owner });
+            fs.writeFileSync('/tmp/calendar.json', JSON.stringify(res.user.contributionsCollection.contributionCalendar));
+
+      - name: Render SVG widgets
+        run: |
+          python3 -m pip install --quiet matplotlib
+          python3 .github/scripts/render_contributions.py
+
+      - name: Commit updated SVG files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/contributions-dark.svg assets/contributions-light.svg
+          git diff --cached --quiet || (git commit -m "chore: update daily contribution calendar" && git push)
